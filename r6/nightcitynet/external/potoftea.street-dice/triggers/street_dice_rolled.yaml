@@ -1,0 +1,14 @@
+name: street_dice_rolled
+description: After a roll of the dice with V, the other player says something about how it went.
+eventCriteria:
+  eventType: potoftea.dice.rolled
+audience: originator
+response:
+  type: direct_narration
+  # The script has moved the money: without "settled", they paid V a second time with an action of their own.
+  content: >-
+    (The dice have landed. You rolled {{ event_json.npcRoll }}, V rolled {{ event_json.vRoll }}.
+    {% if event_json.outcome == "npc_won" %}You won {{ event_json.stake }} eddies. V has already paid you, so it is settled: do not ask for money.{% else if event_json.outcome == "v_won" %}You lost {{ event_json.stake }} eddies. You have already paid V, so it is settled: do not give V money again.{% else %}It is a tie, so nobody pays anybody.{% endif %}
+    Say one short line about how it went, and take no action.)
+nightcitynet:
+  who: [originator]

@@ -1,0 +1,15 @@
+{
+  "id": "potoftea.street-dice",
+  "type": "bundle",
+  "title": "Street Dice",
+  "author": "potoftea",
+  "tagline": "Roll dice for eddies with anybody you can talk to.",
+  "description": "The reaction that goes with the Street Dice mod: after a roll, the other player says something about how it went. It does nothing without the mod's script.",
+  "tags": ["dice", "gambling", "street life"],
+  "nsfw": false,
+  "mods": [],
+  "version": "1.0.0",
+  "min_host_version": "0.2.14",
+  "changelog": "First version.",
+  "icon": "puzzle"
+}
