@@ -8,8 +8,8 @@
   "tags": ["dice", "gambling", "street life"],
   "nsfw": false,
   "mods": [],
-  "version": "1.0.0",
+  "version": "1.1.0",
   "min_host_version": "0.2.14",
-  "changelog": "First version.",
+  "changelog": "Roll dice from the menu on a person, a yes/no card before your eddies are at stake, and the other player keeps what they win. These need a NightCityNet newer than 0.2.14.",
   "icon": "puzzle"
 }

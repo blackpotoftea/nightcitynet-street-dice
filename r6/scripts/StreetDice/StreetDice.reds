@@ -4,31 +4,33 @@
 @if(ModuleExists("NightCityNet"))
 public class StreetDiceSystem extends ScriptableSystem {
   private let m_rolling: Bool;
+  private let m_asking: Bool;   // V has the yes/no card for a stake
 
   // Every save load: registering the same entry again replaces it.
   private func OnAttach() -> Void {
     this.m_rolling = false;
-    let answer = NCN_Register(
+    this.m_asking = false;
+    StreetDice_SayRegistered("action", NCN_Register(
         "{\"point\":\"action\",\"version\":1,\"by\":\"potoftea.street-dice\",\"id\":\"roll_dice\","
       + "\"fields\":{\"name\":\"Roll Dice\","
       + "\"description\":\"you roll dice against V for eddies, only once you both agreed on the stake. The dice decide, so never say who won.\","
       + "\"params\":[{\"name\":\"stake\",\"type\":\"int\",\"description\":\"eddies each, 10 to 500\"}],"
       + "\"needsBody\":true,"
       + "\"offer\":{\"all\":[{\"not\":{\"quest_scene\":true}},{\"not\":{\"in_combat\":true}}]}},"
-      + "\"functions\":{\"allowed\":\"StreetDice_Allowed\",\"run\":\"StreetDice_Run\"}}");
-    if StrContains(answer, "\"ok\":true") {
-      FTLog("[street-dice] registered");
-    } else {
-      FTLogError("[street-dice] refused: " + answer);
-    }
+      + "\"functions\":{\"allowed\":\"StreetDice_Allowed\",\"run\":\"StreetDice_Run\"}}"));
+    StreetDice_RegisterDeals();
   }
 
-  public final func IsRolling() -> Bool {
-    return this.m_rolling;
+  public final func IsBusy() -> Bool {
+    return this.m_rolling || this.m_asking;
   }
 
-  // The dice land a moment later, so the person can finish saying "you're on".
-  public final func Start(npcId: String, entityId: String, npcName: String, stake: Int32) -> Void {
+  public final func SetAsking(on: Bool) -> Void {
+    this.m_asking = on;
+  }
+
+  // The dice land `delay` seconds later.
+  public final func Start(npcId: String, entityId: String, npcName: String, stake: Int32, delay: Float) -> Void {
     let roll = new StreetDiceRoll();
     roll.system = this;
     roll.npcId = npcId;
@@ -36,7 +38,7 @@ public class StreetDiceSystem extends ScriptableSystem {
     roll.npcName = npcName;
     roll.stake = stake;
     this.m_rolling = true;
-    GameInstance.GetDelaySystem(this.GetGameInstance()).DelayCallback(roll, 4.0, true);
+    GameInstance.GetDelaySystem(this.GetGameInstance()).DelayCallback(roll, delay, true);
   }
 
   public final func Finish(npcId: String, entityId: String, npcName: String, stake: Int32) -> Void {
@@ -51,22 +53,16 @@ public class StreetDiceSystem extends ScriptableSystem {
     let outcome = "tie";
     let result = "Nobody won";
     let shown = "a tie, nobody pays";
-    let player = GetPlayer(this.GetGameInstance());
-    let bank = GameInstance.GetTransactionSystem(this.GetGameInstance());
+    if vRoll != npcRoll && !StreetDice_Pay(this.GetGameInstance(), npcId, stake, vRoll > npcRoll) {
+      this.Show("Dice: the eddies did not change hands. No roll.");
+      return;
+    }
     if vRoll > npcRoll {
-      if !bank.GiveItem(player, MarketSystem.Money(), stake) {
-        FTLogError("[street-dice] the game did not give V " + IntToString(stake) + " eddies: roll dropped");
-        return;
-      }
       outcome = "v_won";
       result = "V won " + IntToString(stake) + " eddies";
       shown = "you win " + IntToString(stake) + " eddies";
     }
     if vRoll < npcRoll {
-      if !bank.RemoveItem(player, MarketSystem.Money(), stake) {
-        FTLogError("[street-dice] the game did not take V's " + IntToString(stake) + " eddies: roll dropped");
-        return;
-      }
       outcome = "npc_won";
       result = npcName + " won " + IntToString(stake) + " eddies";
       shown = "you lose " + IntToString(stake) + " eddies";
@@ -81,6 +77,14 @@ public class StreetDiceSystem extends ScriptableSystem {
       + "\",\"outcome\":\"" + outcome + "\",\"stake\":" + IntToString(stake)
       + ",\"vRoll\":" + IntToString(vRoll) + ",\"npcRoll\":" + IntToString(npcRoll) + "}}");
     FTLog("[street-dice] " + msg + (queued ? "" : " (NightCityNet did not take the event)"));
+  }
+
+  // V said no on the card, or let it run out; street_dice_declined.yaml has the person answer it.
+  public final func TellDeclined(npcId: String, entityId: String, npcName: String, stake: Int32) -> Void {
+    let queued = NCN_EventLater("{\"type\":\"potoftea.dice.declined\",\"payload\":{\"msg\":\"V backed out of rolling dice with "
+      + npcName + " for " + IntToString(stake) + " eddies.\",\"originator\":\"" + npcId + "\",\"originatorEid\":\"" + entityId
+      + "\",\"stake\":" + IntToString(stake) + "}}");
+    FTLog("[street-dice] V backed out" + (queued ? "" : " (NightCityNet did not take the event)"));
   }
 
   private final func Show(text: String) -> Void {
@@ -151,7 +155,7 @@ public func StreetDice_Allowed(json: String) -> String {
     return "{\"allowed\":false,\"why\":\"Johnny cannot hold dice\"}";
   }
   let system = StreetDice_System();
-  if !IsDefined(system) || system.IsRolling() {
+  if !IsDefined(system) || system.IsBusy() {
     return "{\"allowed\":false,\"why\":\"a roll is still going\"}";
   }
   if StreetDice_Eddies(GetGameInstance()) < 10 {
@@ -160,14 +164,28 @@ public func StreetDice_Allowed(json: String) -> String {
   return "{\"allowed\":true}";
 }
 
-// Asked when the person picked Roll Dice. ok = the dice are rolling, not who won.
 @if(ModuleExists("NightCityNet"))
-public func StreetDice_Run(json: String) -> String {
-  let entityId = StreetDice_Str(json, "entityId");
-  if StrLen(entityId) == 0 {
+public func StreetDice_SayRegistered(what: String, answer: String) -> Void {
+  if StrContains(answer, "\"ok\":true") {
+    FTLog("[street-dice] registered: " + what);
+  } else {
+    FTLogError("[street-dice] refused: " + what + ": " + answer);
+  }
+}
+
+// The other player's name for our own JSON: one with an escaped character in it would break that.
+@if(ModuleExists("NightCityNet"))
+public func StreetDice_Name(json: String) -> String {
+  let name = StreetDice_Str(json, "name");
+  return StrLen(name) == 0 || StrContains(name, "\\") ? "the other player" : name;
+}
+
+// Why this roll cannot be, as `run` and `picked` answer it. "" = it can.
+@if(ModuleExists("NightCityNet"))
+public func StreetDice_WhyNot(json: String, stake: Int32) -> String {
+  if StrLen(StreetDice_Str(json, "entityId")) == 0 {
     return "{\"ok\":false,\"code\":\"not_here\",\"why\":\"not here in person\"}";
   }
-  let stake = StreetDice_Int(json, "stake");
   if stake < 10 || stake > 500 {
     return "{\"ok\":false,\"code\":\"not_allowed\",\"why\":\"the stake is 10 to 500 eddies\"}";
   }
@@ -175,14 +193,24 @@ public func StreetDice_Run(json: String) -> String {
     return "{\"ok\":false,\"code\":\"not_allowed\",\"why\":\"V does not have that many eddies\"}";
   }
   let system = StreetDice_System();
-  if !IsDefined(system) || system.IsRolling() {
+  if !IsDefined(system) || system.IsBusy() {
     return "{\"ok\":false,\"code\":\"busy\",\"why\":\"a roll is still going\"}";
   }
-  // The name goes into our own JSON: one with an escaped character in it would break that.
-  let npcName = StreetDice_Str(json, "name");
-  if StrLen(npcName) == 0 || StrContains(npcName, "\\") {
-    npcName = "the other player";
+  return "";
+}
+
+// Asked when the person picked Roll Dice. ok = V is being asked or the dice are rolling, not who won.
+@if(ModuleExists("NightCityNet"))
+public func StreetDice_Run(json: String) -> String {
+  let stake = StreetDice_Int(json, "stake");
+  let why = StreetDice_WhyNot(json, stake);
+  if StrLen(why) > 0 {
+    return why;
   }
-  system.Start(StreetDice_Str(json, "npcId"), entityId, npcName, stake);
+  let refused = StreetDice_Agree(StreetDice_System(), StreetDice_Str(json, "npcId"), StreetDice_Str(json, "entityId"),
+    StreetDice_Name(json), stake);
+  if StrLen(refused) > 0 {
+    return "{\"ok\":false,\"code\":\"busy\",\"why\":\"" + refused + "\"}";
+  }
   return "{\"ok\":true}";
 }

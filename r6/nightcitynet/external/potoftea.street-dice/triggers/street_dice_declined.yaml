@@ -1,0 +1,12 @@
+name: street_dice_declined
+description: V was asked to roll dice and backed out; the other player says something about it.
+eventCriteria:
+  eventType: potoftea.dice.declined
+audience: originator
+response:
+  type: direct_narration
+  content: >-
+    (V backed out: no dice for {{ event_json.stake }} eddies, and nobody pays anybody. Say one short line about it, and
+    take no action.)
+nightcitynet:
+  who: [originator]
