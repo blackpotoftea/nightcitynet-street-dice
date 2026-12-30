@@ -3,8 +3,8 @@
 Roll dice for eddies with anybody in Night City you can talk to. An add-on for
 [NightCityNet](https://github.com/blackpotoftea/NightcityNet-GamePlugin), for Cyberpunk 2077.
 
-> **Needs a NightCityNet newer than 0.2.13.** The feature it uses is not in a release yet. With an older one
-> the mod does nothing, and nobody offers to roll.
+> **Needs NightCityNet 0.2.14 or newer.** On 0.2.13 the dice work, but the reaction to a roll that comes with the mod
+> is not loaded.
 
 ## How to play
 
